@@ -56,7 +56,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 <div class="row"><input id="pass" type="password" autocomplete="current-password" placeholder="Mot de passe (8 caractères minimum)" aria-label="Mot de passe" minlength="8" required></div>
 <div class="row"><label style="font-size:14px"><input type="checkbox" id="show" style="width:auto"> Afficher le mot de passe</label></div>
 <div class="row"><button id="asubmit" style="background:#1d5fb4;color:#fff;border:0">Se connecter</button></div>
-<div class="row"><button type="button" class="link" id="swap">Pas de compte ? S'inscrire</button></div>
+<div class="row"><button type="button" id="swap" style="color:var(--b);border-color:var(--b)">Créer un compte</button></div>
 <small id="amsg" role="status"></small>
 </form>
 <div id="app" hidden>
@@ -186,16 +186,28 @@ function offer(){const n=read("budget-ops",[]).length;$("transfer").hidden=!n;$(
 function enter(){const c=read(cacheKey(),{ops:[],pending:[]});ops=c.ops;pending=c.pending;ready=true;
 $("auth").hidden=true;$("app").hidden=false;$("save").disabled=false;$("msg").textContent="";$("who").textContent="Compte : "+session.email;offer();render();sync()}
 function leave(){session=null;ready=false;ops=[];pending=[];localStorage.removeItem("budget-session");$("app").hidden=true;$("auth").hidden=false;$("pass").value=""}
-function init(){session=read("budget-session",null);if(session)enter();else leave()}
+function lock(){session=null;ready=false;ops=[];pending=[];$("app").hidden=true;$("auth").hidden=false;$("pass").value="";$("pass").type="password";$("show").checked=false;$("amsg").textContent=""}
+function init(){lock();const l=read("budget-lock",null);if(l)$("email").value=l.email}
+async function digest(password,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new Uint8Array(salt),iterations:200000},k,256);return Array.from(new Uint8Array(bits)).join(",")}
+async function remember(password){const salt=Array.from(crypto.getRandomValues(new Uint8Array(16)));
+localStorage.setItem("budget-lock",JSON.stringify({email:session.email.toLowerCase(),uid:session.uid,salt,hash:await digest(password,salt)}))}
+async function offline(email,password){const l=read("budget-lock",null),old=read("budget-session",null);
+if(!l||!old||old.uid!==l.uid||l.email!==email.toLowerCase()||await digest(password,l.salt)!==l.hash)return false;
+session=old;enter();return true}
+let hiddenAt=0;
+document.addEventListener("visibilitychange",()=>{if(document.hidden)hiddenAt=Date.now();else if(session&&hiddenAt&&Date.now()-hiddenAt>60000)lock()});
 $("show").onchange=()=>$("pass").type=$("show").checked?"text":"password";
-$("swap").onclick=()=>{signup=!signup;$("atitle").textContent=$("asubmit").textContent=signup?"S'inscrire":"Se connecter";
-$("swap").textContent=signup?"Déjà un compte ? Se connecter":"Pas de compte ? S'inscrire";$("pass").autocomplete=signup?"new-password":"current-password";$("amsg").textContent=""};
+$("swap").onclick=()=>{signup=!signup;$("atitle").textContent=$("asubmit").textContent=signup?"Créer un compte":"Se connecter";
+$("swap").textContent=signup?"J'ai déjà un compte":"Créer un compte";$("pass").autocomplete=signup?"new-password":"current-password";$("amsg").textContent=""};
 const ERR={invalid_credentials:"Email ou mot de passe incorrect.",email_not_confirmed:"Confirmez d'abord votre email.",user_already_exists:"Ce compte existe déjà : connectez-vous.",weak_password:"Mot de passe trop faible.",over_email_send_rate_limit:"Trop d'emails envoyés, réessayez plus tard.",email_address_not_authorized:"L'envoi d'email n'est pas autorisé pour cette adresse."};
 $("auth").onsubmit=async e=>{e.preventDefault();$("asubmit").disabled=true;$("amsg").textContent="Patientez…";
 try{const j=await call(signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password",{method:"POST",body:{email:$("email").value.trim(),password:$("pass").value}});
-if(j.access_token){session=keep(j);localStorage.setItem("budget-session",JSON.stringify(session));$("amsg").textContent="";enter()}
+if(j.access_token){session=keep(j);localStorage.setItem("budget-session",JSON.stringify(session));await remember($("pass").value);$("amsg").textContent="";enter()}
 else $("amsg").textContent="Compte créé. Ouvrez l'email de confirmation, puis connectez-vous."}
-catch(err){$("amsg").textContent=err.status?(ERR[err.message]||"Erreur : "+err.message):"Pas de connexion Internet."}
+catch(err){if(err.status&&err.status<500)$("amsg").textContent=ERR[err.message]||"Erreur : "+err.message;
+else if(!signup&&await offline($("email").value.trim(),$("pass").value))$("amsg").textContent="";
+else $("amsg").textContent="Pas de connexion Internet, ou email ou mot de passe incorrect."}
 $("asubmit").disabled=false};
 $("logout").onclick=()=>{if(!pending.length)localStorage.removeItem(cacheKey());leave();
 $("amsg").textContent="Déconnecté."};
