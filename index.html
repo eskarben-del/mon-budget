@@ -44,11 +44,25 @@ h1{color:var(--b)}#save{background:#1d5fb4;color:#fff;border:0}#save:disabled{op
 .bars{height:130px;display:flex;gap:2px;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--line)}
 .bars i{width:28%;max-width:14px;border-radius:4px 4px 0 0}
 li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}.ask[hidden]{display:none}li button.yes{background:#b83a2e;color:#fff;border:0}
+[hidden]{display:none!important}.link{border:0;background:none;color:var(--b)}
 </style>
 </head>
 <body>
 <main>
 <h1>Mon Budget</h1>
+<form class="card" id="auth" hidden>
+<h2 id="atitle">Se connecter</h2>
+<div class="row"><input id="email" type="email" autocomplete="email" placeholder="Adresse email" aria-label="Adresse email" required></div>
+<div class="row"><input id="pass" type="password" autocomplete="current-password" placeholder="Mot de passe (8 caractères minimum)" aria-label="Mot de passe" minlength="8" required></div>
+<div class="row"><label style="font-size:14px"><input type="checkbox" id="show" style="width:auto"> Afficher le mot de passe</label></div>
+<div class="row"><button id="asubmit" style="background:#1d5fb4;color:#fff;border:0">Se connecter</button></div>
+<div class="row"><button type="button" class="link" id="swap">Pas de compte ? S'inscrire</button></div>
+<small id="amsg" role="status"></small>
+</form>
+<div id="app" hidden>
+<section class="card"><small id="who"></small><br><small id="sync" role="status"></small>
+<div class="row"><button type="button" id="transfer" hidden></button></div>
+<div class="row"><button type="button" id="logout">Se déconnecter</button></div></section>
 <div class="row" style="margin:0 0 12px"><input type="month" id="month" aria-label="Mois"></div>
 <section class="card" id="hero">
 <small>Argent disponible (tous les mois)</small><div class="big" id="solde">…</div>
@@ -81,6 +95,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 <section class="card"><h2>Sauvegarde</h2>
 <div class="row"><button type="button" id="exp">Sauvegarder</button><button type="button" id="imp">Restaurer</button></div>
 <input type="file" id="file" accept=".json,application/json" hidden><small id="bmsg" role="status">La restauration ajoute les opérations manquantes.</small></section>
+</div>
 </main>
 <script>
 const $=i=>document.getElementById(i);
@@ -102,7 +117,8 @@ b.setAttribute("aria-label",text(d));b.setAttribute("aria-pressed",picked===d.k)
 b.append(bars,el("span",d.name));b.title=text(d);b.onclick=()=>{picked=d.k;chart()};return b}));
 const sel=data.find(d=>d.k===picked);$("detail").textContent=sel?text(sel):"Touchez un mois pour voir les montants. Maximum : "+fmt(max);
 }
-let ops=[],type="d",col=null,ready=false;
+let ops=[],type="d",ready=false,pending=[],session=null,signup=false,running=false,again=false;
+const API="https://vneyuinpsqywyjjjwzkj.supabase.co",KEY="sb_publishable_L2FyvZvIEtQU-HElRKSUgA_hfEDseIO";
 $("date").value=today();$("month").value=today().slice(0,7);
 function setType(t){type=t;[...$("types").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===t));
 $("cat").replaceChildren(...CATS[t].map(c=>new Option(c,c)))}
@@ -131,22 +147,61 @@ yes.onclick=async()=>{try{await remove(o.id)}catch(e){$("msg").textContent="Supp
 li.append(info,el("span",(plus?"+":"−")+fmt(o.a),o.t==="g"?"g":o.t==="d"?"r":"b"),del,ask);return li});
 $("list").replaceChildren(...(rows.length?rows:[el("small","Rien pour ce mois.")]));
 }
-const local={read(){try{return JSON.parse(localStorage.getItem("budget-ops")||"[]")}catch(e){return[]}},
-write(l){localStorage.setItem("budget-ops",JSON.stringify(l))}};
-async function add(o){if(col)return col.doc(o.id).set(o);const l=[...ops,o];local.write(l);ops=l;render()}
-async function remove(id){if(col)return col.doc(id).delete();const l=ops.filter(o=>o.id!==id);local.write(l);ops=l;render()}
-function start(msg){ready=true;$("save").disabled=false;$("msg").textContent=msg;render()}
-async function init(){
-try{
-const db=window.claude&&await claude.use("db"),user=window.claude&&await claude.use("user");
-const uid=user&&await user.id();
-if(db&&uid){col=db.collection("data/users/"+uid);
-const timer=setTimeout(()=>{if(!ready)$("msg").textContent="Connexion lente… vérifiez Internet."},10000);
-col.onSnapshot(s=>{clearTimeout(timer);ops=s.docs.map(d=>d.data());if(!ready)start("");else render()},
-()=>{$("msg").textContent="Impossible de lire vos données. Rouvrez la page."});return}
-}catch(e){}
-col=null;ops=local.read();start("Données gardées sur ce téléphone. Pensez à les sauvegarder.");
-}
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const cacheKey=()=>"budget-u-"+session.uid;
+function persist(){localStorage.setItem(cacheKey(),JSON.stringify({ops,pending}))}
+const apply=(list,c)=>{const l=list.filter(o=>o.id!==c.id);if(c.o)l.push(c.o);return l};
+function change(changes){for(const c of changes){ops=apply(ops,c);pending.push(c)}persist();render();sync()}
+async function add(o){change([{id:o.id,o}])}
+async function remove(id){change([{id}])}
+async function call(path,{method="GET",body,token,prefer}={}){
+const h={apikey:KEY,"Content-Type":"application/json"};if(token)h.Authorization="Bearer "+token;if(prefer)h.Prefer=prefer;
+const r=await fetch(API+path,{method,headers:h,body:body&&JSON.stringify(body),cache:"no-store"});
+const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}
+if(!r.ok){const err=new Error((j&&(j.error_code||j.code||j.msg||j.message))||"erreur");err.status=r.status;throw err}
+return j}
+const keep=j=>({access:j.access_token,refresh:j.refresh_token,until:Date.now()+j.expires_in*1000,uid:j.user.id,email:j.user.email});
+async function token(){
+if(Date.now()<session.until-60000)return session.access;
+const uid=session.uid;
+try{const j=await call("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:{refresh_token:session.refresh}});
+if(!session||session.uid!==uid)throw new Error("changé");
+session=keep(j);localStorage.setItem("budget-session",JSON.stringify(session));return session.access}
+catch(e){if(session&&(e.status===400||e.status===401||e.status===403)){leave();$("amsg").textContent="Reconnectez-vous."}throw e}}
+async function sync(){
+if(!session)return;if(running){again=true;return}
+running=true;const uid=session.uid,same=()=>session&&session.uid===uid;
+try{do{again=false;$("sync").textContent="Synchronisation…";
+while(same()&&pending.length){const c=pending[0],t=await token();
+if(c.o)await call("/rest/v1/operations?on_conflict=user_id,id",{method:"POST",token:t,prefer:"resolution=merge-duplicates,return=minimal",body:{...c.o,user_id:uid}});
+else await call("/rest/v1/operations?id=eq."+encodeURIComponent(c.id),{method:"DELETE",token:t});
+if(!same())return;pending.shift();persist()}
+let all=[];for(;;){const page=await call("/rest/v1/operations?select=id,t,a,cat,date,note,at&order=id&limit=1000&offset="+all.length,{token:await token()});
+all=all.concat(page);if(page.length<1000)break}
+if(!same())return;ops=pending.reduce(apply,all);persist();render()}while(again&&same());
+if(same())$("sync").textContent="Sauvegardé en ligne ✓"}
+catch(e){if(same())$("sync").textContent=pending.length?"En attente d'Internet : "+pending.length+" changement(s) gardé(s) sur le téléphone.":"Hors ligne ou serveur indisponible."}
+finally{running=false;if(again){again=false;sync()}}}
+function offer(){const n=read("budget-ops",[]).length;$("transfer").hidden=!n;$("transfer").textContent="Transférer "+n+" opération(s) de ce téléphone vers ce compte"}
+function enter(){const c=read(cacheKey(),{ops:[],pending:[]});ops=c.ops;pending=c.pending;ready=true;
+$("auth").hidden=true;$("app").hidden=false;$("save").disabled=false;$("msg").textContent="";$("who").textContent="Compte : "+session.email;offer();render();sync()}
+function leave(){session=null;ready=false;ops=[];pending=[];localStorage.removeItem("budget-session");$("app").hidden=true;$("auth").hidden=false;$("pass").value=""}
+function init(){session=read("budget-session",null);if(session)enter();else leave()}
+$("show").onchange=()=>$("pass").type=$("show").checked?"text":"password";
+$("swap").onclick=()=>{signup=!signup;$("atitle").textContent=$("asubmit").textContent=signup?"S'inscrire":"Se connecter";
+$("swap").textContent=signup?"Déjà un compte ? Se connecter":"Pas de compte ? S'inscrire";$("pass").autocomplete=signup?"new-password":"current-password";$("amsg").textContent=""};
+const ERR={invalid_credentials:"Email ou mot de passe incorrect.",email_not_confirmed:"Confirmez d'abord votre email.",user_already_exists:"Ce compte existe déjà : connectez-vous.",weak_password:"Mot de passe trop faible.",over_email_send_rate_limit:"Trop d'emails envoyés, réessayez plus tard.",email_address_not_authorized:"L'envoi d'email n'est pas autorisé pour cette adresse."};
+$("auth").onsubmit=async e=>{e.preventDefault();$("asubmit").disabled=true;$("amsg").textContent="Patientez…";
+try{const j=await call(signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password",{method:"POST",body:{email:$("email").value.trim(),password:$("pass").value}});
+if(j.access_token){session=keep(j);localStorage.setItem("budget-session",JSON.stringify(session));$("amsg").textContent="";enter()}
+else $("amsg").textContent="Compte créé. Ouvrez l'email de confirmation, puis connectez-vous."}
+catch(err){$("amsg").textContent=err.status?(ERR[err.message]||"Erreur : "+err.message):"Pas de connexion Internet."}
+$("asubmit").disabled=false};
+$("logout").onclick=()=>{if(!pending.length)localStorage.removeItem(cacheKey());leave();
+$("amsg").textContent="Déconnecté."};
+$("transfer").onclick=()=>{change(read("budget-ops",[]).map(o=>({id:o.id,o})));localStorage.removeItem("budget-ops");offer()};
+addEventListener("online",sync);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
 $("types").onclick=e=>{if(e.target.dataset.t)setType(e.target.dataset.t)};
 $("month").onchange=render;
 $("form").onsubmit=async e=>{e.preventDefault();if(!ready)return;
@@ -164,7 +219,7 @@ $("exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjec
 $("imp").onclick=()=>$("file").click();
 $("file").onchange=async()=>{try{const l=JSON.parse(await $("file").files[0].text());
 const ok=l.filter(o=>o&&o.id&&LABEL[o.t]&&Number(o.a)>0&&o.date),have=new Set(ops.map(o=>o.id)),fresh=ok.filter(o=>!have.has(o.id));
-const all=[...ops,...fresh];local.write(all);ops=all;render();$("bmsg").textContent=fresh.length+" opération(s) restaurée(s)."}
+change(fresh.map(o=>({id:o.id,o:{id:o.id,t:o.t,a:Number(o.a),cat:String(o.cat),date:o.date,note:String(o.note||"").slice(0,80),at:Number(o.at)||0}})));$("bmsg").textContent=fresh.length+" opération(s) restaurée(s)."}
 catch(e){$("bmsg").textContent="Fichier non reconnu."}$("file").value=""};
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
