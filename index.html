@@ -243,7 +243,7 @@ $("amsg").textContent="Déconnecté."};
 $("transfer").onclick=()=>{change(read("budget-ops",[]).map(o=>({id:o.id,o})));localStorage.removeItem("budget-ops");offer()};
 addEventListener("online",sync);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
-const PCT={Nourriture:30,Transport:10,Loyer:20,Factures:7,"Téléphone/Internet":4,"Santé":5,"École":6,Famille:4,Loisirs:2,Autre:2},SAVE=10;
+const PCT={Nourriture:27,Transport:10,Loyer:17,Factures:7,"Téléphone/Internet":4,"Santé":5,"École":6,Famille:10,Loisirs:2,Autre:2},SAVE=10;
 function goalFor(of,cat){const p=of("pd").find(o=>o.cat===cat),income=total(of("pg"));
 return{p,goal:p?Number(p.a):Math.round(income*(PCT[cat]||0)/100)}}
 function alerts(of){const over=[],near=[];
