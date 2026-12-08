@@ -52,7 +52,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 .types button[data-t=x]{background:#ebe7fa;color:#3a2c85;border-color:#4a3aa7}
 #hero .stats>div:nth-child(1){background:#dff3e3}#hero .stats>div:nth-child(2){background:#fde7dc}#hero .stats>div:nth-child(3){background:#e0ecfb}
 #hero .stats small{color:#333}#hero .stats .g{color:#0b5c17}#hero .stats .r{color:#8f3611}#hero .stats .b{color:#154a8f}
-.card:not(#hero){border-top:5px solid var(--c,#1d5fb4)}
+.card:not(#hero):not(#alert){border-top:5px solid var(--c,#1d5fb4)}
 #form{--c:#0b7a1c}.c-or{--c:#eb6834}.c-vi{--c:#4a3aa7}.c-te{--c:#1baf7a}.c-ye{--c:#eda100}.c-pk{--c:#e87ba4}
 #month{border:2px solid #4a3aa7}
 #exp{background:#00700a;color:#fff;border:0}#imp{background:#eda100;color:#222;border:0}#logout{background:#b83a2e;color:#fff;border:0}
@@ -88,6 +88,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 <div><small>Épargné ce mois</small><b class="b" id="me">…</b></div>
 </div>
 </section>
+<div class="card" id="alert" role="alert" hidden></div>
 <div class="row tabs" id="tabs"><button type="button" data-v="reel" aria-pressed="true">Réel</button><button type="button" data-v="prev" aria-pressed="false">Prévisions</button></div>
 <div id="vprev" hidden>
 <section class="card c-vi"><h2>Résumé des prévisions du mois</h2><div id="psum"></div></section>
@@ -95,7 +96,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 <div class="row"><select id="ptype" aria-label="Type de prévision"><option value="pg">Gain prévisionnel</option><option value="pd">Dépense prévue</option></select><select id="pcat" aria-label="Catégorie prévue"></select></div>
 <div class="row"><input id="pamount" inputmode="numeric" placeholder="Montant prévu (FCFA)" aria-label="Montant prévu en FCFA" autocomplete="off"></div>
 <div class="row"><button style="background:#4a3aa7;color:#fff;border:0">Enregistrer la prévision</button></div>
-<small id="pmsg" role="status">Enregistrer à nouveau une catégorie remplace son montant.</small></form>
+<small id="pmsg" role="status">Les dépenses sont proposées selon vos gains prévus. Pour en changer une, saisissez votre montant ; ✕ revient à la proposition.</small></form>
 <section class="card c-ye"><h2>Gains : prévu et réel</h2><ul id="pgains"></ul></section>
 <section class="card c-or"><h2>Dépenses : prévu et réel</h2><ul id="pdeps"></ul></section>
 </div>
@@ -242,26 +243,39 @@ $("amsg").textContent="Déconnecté."};
 $("transfer").onclick=()=>{change(read("budget-ops",[]).map(o=>({id:o.id,o})));localStorage.removeItem("budget-ops");offer()};
 addEventListener("online",sync);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
+const PCT={Nourriture:30,Transport:10,Loyer:20,Factures:7,"Téléphone/Internet":4,"Santé":5,"École":6,Famille:4,Loisirs:2,Autre:2},SAVE=10;
+function goalFor(of,cat){const p=of("pd").find(o=>o.cat===cat),income=total(of("pg"));
+return{p,goal:p?Number(p.a):Math.round(income*(PCT[cat]||0)/100)}}
+function alerts(of){const over=[],near=[];
+for(const cat of CATS.d){const {goal}=goalFor(of,cat),real=total(of("d").filter(o=>o.cat===cat));
+if(!goal)continue;if(real>goal)over.push(cat+" : +"+fmt(real-goal));else if(real>=goal*0.8)near.push(cat+" : reste "+fmt(goal-real))}
+const box=$("alert");box.hidden=!over.length&&!near.length;
+box.replaceChildren(...(over.length?[el("b","⚠ Budget dépassé"),...over.map(t=>el("div",t))]:[]),...(near.length?[el("b","Bientôt atteint"),...near.map(t=>el("div",t))]:[]));
+box.style.background=over.length?"#b83a2e":"#eda100";box.style.color=over.length?"#fff":"#222"}
 const total=l=>l.reduce((s,o)=>s+Number(o.a),0);
 const pct=(a,b)=>b>0?Math.round(a/b*100)+" %":"—";
 function figures(){const m=$("month").value,l=ops.filter(o=>String(o.date).startsWith(m));return t=>l.filter(o=>o.t===t)}
 function forecast(){
-const of=figures(),income=total(of("pg")),planned=total(of("pd")),rg=total(of("g")),rd=total(of("d"));
+const of=figures(),income=total(of("pg")),planned=CATS.d.reduce((n,c)=>n+goalFor(of,c).goal,0),rg=total(of("g")),rd=total(of("d"));
+alerts(of);
+const saved=total(of("e"))-total(of("x"));
 const line=(text,cls)=>{const d=el("div",text,cls);return d};
 $("psum").replaceChildren(
 line("Gain prévu : "+fmt(income)+" · reçu : "+fmt(rg)+" ("+pct(rg,income)+")","g"),
 line("Dépenses prévues : "+fmt(planned)+" ("+pct(planned,income)+" du gain prévu)","r"),
 line("Dépenses réelles : "+fmt(rd)+" ("+pct(rd,income)+" du gain prévu)","r"),
-line("Reste prévu : "+fmt(income-planned)+" ("+pct(income-planned,income)+")",income<planned?"r":"b"));
+line("Reste prévu : "+fmt(income-planned)+" ("+pct(income-planned,income)+")",income<planned?"r":"b"),
+...(income?[line("Épargne conseillée ("+SAVE+" %) : "+fmt(Math.round(income*SAVE/100))+" · épargné : "+fmt(saved),"b")]:[line("Entrez un gain prévu : les dépenses seront proposées automatiquement.","b")]));
 for(const [pt,rt,box] of [["pg","g","pgains"],["pd","d","pdeps"]]){
 const isG=rt==="g";
-const rows=CATS[rt].map(cat=>{const p=of(pt).find(o=>o.cat===cat),real=total(of(rt).filter(o=>o.cat===cat));
-if(!p&&!real)return null;
-const goal=p?Number(p.a):0,diff=goal-real,li=el("li",""),info=el("div","");
+const rows=CATS[rt].map(cat=>{const g=isG?null:goalFor(of,cat),p=isG?of(pt).find(o=>o.cat===cat):g.p,real=total(of(rt).filter(o=>o.cat===cat));
+const goal=isG?(p?Number(p.a):0):g.goal;
+if(!goal&&!real)return null;
+const diff=goal-real,li=el("li",""),info=el("div","");
 const color=COL[cat]||(isG?"#008300":"#7d857f");
-info.append(el("b",cat),el("br",""),el("small",p?"Prévu : "+fmt(goal)+(isG?"":" · "+pct(goal,income)+" du gain prévu"):"Non prévu"),el("br",""),
+info.append(el("b",cat),el("br",""),el("small",goal?"Prévu : "+fmt(goal)+(isG?"":" · "+pct(goal,income)+" du gain prévu"+(p?" (choisi par vous)":" (proposé)")):"Non prévu"),el("br",""),
 el("small","Réel : "+fmt(real)+(isG?"":" · "+pct(real,income)+" du gain prévu")));
-if(p){const track=el("div","","track"),bar=el("i","");bar.style.width=Math.min(100,real/goal*100)+"%";bar.style.background=!isG&&diff<0?"#b83a2e":color;track.append(bar);
+if(goal){const track=el("div","","track"),bar=el("i","");bar.style.width=Math.min(100,real/goal*100)+"%";bar.style.background=!isG&&diff<0?"#b83a2e":color;track.append(bar);
 info.append(track,isG?el("small",diff>0?"Il manque "+fmt(diff):"Objectif atteint ✓"+(diff<0?" (+"+fmt(-diff)+")":""),diff>0?"b":"g")
 :el("small",diff<0?"⚠ Dépassé de "+fmt(-diff):"Reste "+fmt(diff)+" ✓",diff<0?"r":"g"))}
 else if(!isG)info.append(el("br",""),el("small","⚠ Dépense non prévue","r"));
@@ -281,8 +295,9 @@ if(!Number.isInteger(a)||a<=0){$("pmsg").textContent="Entrez un montant valide, 
 const t=$("ptype").value,cat=$("pcat").value,month=$("month").value||today().slice(0,7);
 const id="p-"+month+"-"+t+"-"+CATS[t==="pg"?"g":"d"].indexOf(cat);
 add({id,t,a,cat,date:month+"-01",note:"",at:Date.now()});$("pamount").value="";$("pmsg").textContent="Prévision enregistrée ✓"};
-function compare(o){if(o.t!=="d")return"";const p=figures()("pd").find(x=>x.cat===o.cat);if(!p)return"";
-const diff=p.a-total(figures()("d").filter(x=>x.cat===o.cat));return diff<0?" ⚠ "+o.cat+" : prévu dépassé de "+fmt(-diff):" "+o.cat+" : reste "+fmt(diff)+" sur le prévu."}
+function compare(o){if(o.t!=="d")return"";const {goal}=goalFor(figures(),o.cat);if(!goal)return"";
+if(total(figures()("d").filter(x=>x.cat===o.cat))>goal&&navigator.vibrate)navigator.vibrate([200,100,200]);
+const diff=goal-total(figures()("d").filter(x=>x.cat===o.cat));return diff<0?" ⚠ "+o.cat+" : prévu dépassé de "+fmt(-diff):" "+o.cat+" : reste "+fmt(diff)+" sur le prévu."}
 $("types").onclick=e=>{if(e.target.dataset.t)setType(e.target.dataset.t)};
 $("month").onchange=render;
 $("form").onsubmit=async e=>{e.preventDefault();if(!ready)return;
