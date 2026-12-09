@@ -80,7 +80,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 <div class="row"><button type="button" id="logout">Se déconnecter</button></div></section>
 <div class="row" style="margin:0 0 12px"><input type="month" id="month" aria-label="Mois"></div>
 <section class="card" id="hero">
-<small>Argent disponible (tous les mois)</small><div class="big" id="solde">…</div>
+<small id="slabel">Argent disponible</small><div class="big" id="solde">…</div>
 <small>Épargne totale : <b class="b" id="eptot">…</b></small>
 <div class="stats">
 <div><small>Gains du mois</small><b class="g" id="mg">…</b></div>
@@ -157,7 +157,9 @@ function render(){
 if(!ready)return;
 chart();forecast();
 const m=$("month").value,l=ops.filter(o=>String(o.date).startsWith(m));
-const ep=sum(ops,"e")-sum(ops,"x"),solde=sum(ops,"g")-sum(ops,"d")-ep;
+const ep=sum(ops,"e")-sum(ops,"x"),solde=sum(l,"g")-sum(l,"d")-(sum(l,"e")-sum(l,"x"));
+const upto=ops.filter(o=>String(o.date).slice(0,7)<=m),cum=sum(upto,"g")-sum(upto,"d")-(sum(upto,"e")-sum(upto,"x"));
+$("slabel").textContent="Argent disponible pour le mois de "+new Date(m+"-01T00:00:00Z").toLocaleDateString("fr-FR",{month:"long",year:"numeric",timeZone:"UTC"})+" · cumul avec les mois précédents : "+fmt(cum);
 $("solde").textContent=fmt(solde);$("solde").className="big"+(solde<0?" neg":"");
 $("eptot").textContent=fmt(ep);$("mg").textContent=fmt(sum(l,"g"));$("md").textContent=fmt(sum(l,"d"));$("me").textContent=fmt(sum(l,"e")-sum(l,"x"));
 const by={};l.filter(o=>o.t==="d").forEach(o=>by[o.cat]=(by[o.cat]||0)+Number(o.a));
