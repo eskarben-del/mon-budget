@@ -91,6 +91,7 @@ li{flex-wrap:wrap}.ask{display:flex;gap:8px;width:100%;justify-content:flex-end}
 <div class="card" id="alert" role="alert" hidden></div>
 <div class="row tabs" id="tabs"><button type="button" data-v="reel" aria-pressed="true">Réel</button><button type="button" data-v="prev" aria-pressed="false">Prévisions</button></div>
 <div id="vprev" hidden>
+<section class="card c-vi"><h2>Type de budget</h2><select id="btype" aria-label="Type de budget"><option value="cel">Budget célibataire</option><option value="fam">Budget familial</option><option value="eco">Budget super éco</option></select><small>Loyer : au minimum 30 000 F.</small></section>
 <section class="card c-vi"><h2>Résumé des prévisions du mois</h2><div id="psum"></div></section>
 <form class="card c-te" id="pform"><h2>Prévoir</h2>
 <div class="row"><select id="ptype" aria-label="Type de prévision"><option value="pg">Gain prévisionnel</option><option value="pd">Dépense prévue</option></select><select id="pcat" aria-label="Catégorie prévue"></select></div>
@@ -245,9 +246,16 @@ $("amsg").textContent="Déconnecté."};
 $("transfer").onclick=()=>{change(read("budget-ops",[]).map(o=>({id:o.id,o})));localStorage.removeItem("budget-ops");offer()};
 addEventListener("online",sync);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
-const PCT={Nourriture:27,Transport:10,Loyer:17,Factures:7,"Téléphone/Internet":4,"Santé":5,"École":6,Famille:10,Loisirs:2,Autre:2},SAVE=10;
+const MINLOYER=30000;
+const PROF={cel:{n:"Budget célibataire",S:12,P:{Nourriture:20,Loyer:25,Transport:10,Famille:5,Factures:6,"École":0,"Santé":4,"Téléphone/Internet":5,Loisirs:8,Autre:5}},
+fam:{n:"Budget familial",S:10,P:{Nourriture:27,Loyer:17,Transport:10,Famille:10,Factures:7,"École":6,"Santé":5,"Téléphone/Internet":4,Loisirs:2,Autre:2}},
+eco:{n:"Budget super éco",S:25,P:{Nourriture:30,Loyer:20,Transport:8,Famille:3,Factures:6,"École":0,"Santé":4,"Téléphone/Internet":3,Loisirs:0,Autre:1}}};
+let prof=PROF[localStorage.getItem("budget-type")]?localStorage.getItem("budget-type"):"fam";
+$("btype").value=prof;
+$("btype").onchange=()=>{prof=$("btype").value;try{localStorage.setItem("budget-type",prof)}catch(e){}render()};
 function goalFor(of,cat){const p=of("pd").find(o=>o.cat===cat),income=total(of("pg"));
-return{p,goal:p?Number(p.a):Math.round(income*(PCT[cat]||0)/100)}}
+let g=Math.round(income*(PROF[prof].P[cat]||0)/100);if(cat==="Loyer"&&income>0)g=Math.max(g,MINLOYER);
+return{p,goal:p?Number(p.a):g}}
 function alerts(of){const over=[],near=[];
 for(const cat of CATS.d){const {goal}=goalFor(of,cat),real=total(of("d").filter(o=>o.cat===cat));
 if(!goal)continue;if(real>goal)over.push(cat+" : +"+fmt(real-goal));else if(real>=goal*0.8)near.push(cat+" : reste "+fmt(goal-real))}
@@ -267,7 +275,7 @@ line("Gain prévu : "+fmt(income)+" · reçu : "+fmt(rg)+" ("+pct(rg,income)+")"
 line("Dépenses prévues : "+fmt(planned)+" ("+pct(planned,income)+" du gain prévu)","r"),
 line("Dépenses réelles : "+fmt(rd)+" ("+pct(rd,income)+" du gain prévu)","r"),
 line("Reste prévu : "+fmt(income-planned)+" ("+pct(income-planned,income)+")",income<planned?"r":"b"),
-...(income?[line("Épargne conseillée ("+SAVE+" %) : "+fmt(Math.round(income*SAVE/100))+" · épargné : "+fmt(saved),"b")]:[line("Entrez un gain prévu : les dépenses seront proposées automatiquement.","b")]));
+...(income?[line("Épargne conseillée ("+PROF[prof].S+" %) : "+fmt(Math.round(income*PROF[prof].S/100))+" · épargné : "+fmt(saved),"b")]:[line("Entrez un gain prévu : les dépenses seront proposées automatiquement.","b")]));
 for(const [pt,rt,box] of [["pg","g","pgains"],["pd","d","pdeps"]]){
 const isG=rt==="g";
 const rows=CATS[rt].map(cat=>{const g=isG?null:goalFor(of,cat),p=isG?of(pt).find(o=>o.cat===cat):g.p,real=total(of(rt).filter(o=>o.cat===cat));
