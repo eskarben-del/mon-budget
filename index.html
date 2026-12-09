@@ -274,7 +274,7 @@ $("psum").replaceChildren(
 line("Gain prévu : "+fmt(income)+" · reçu : "+fmt(rg)+" ("+pct(rg,income)+")","g"),
 line("Dépenses prévues : "+fmt(planned)+" ("+pct(planned,income)+" du gain prévu)","r"),
 line("Dépenses réelles : "+fmt(rd)+" ("+pct(rd,income)+" du gain prévu)","r"),
-line("Reste prévu : "+fmt(income-planned)+" ("+pct(income-planned,income)+")",income<planned?"r":"b"),
+line("Reste prévu après dépenses et épargne : "+fmt(income-planned-Math.round(income*PROF[prof].S/100))+" ("+pct(income-planned-Math.round(income*PROF[prof].S/100),income)+")",income<planned+Math.round(income*PROF[prof].S/100)?"r":"b"),
 ...(income?[line("Épargne conseillée ("+PROF[prof].S+" %) : "+fmt(Math.round(income*PROF[prof].S/100))+" · épargné : "+fmt(saved),"b")]:[line("Entrez un gain prévu : les dépenses seront proposées automatiquement.","b")]));
 for(const [pt,rt,box] of [["pg","g","pgains"],["pd","d","pdeps"]]){
 const isG=rt==="g";
@@ -294,6 +294,11 @@ if(p){const del=el("button","✕"),ask=el("span","","ask"),yes=el("button","Supp
 del.setAttribute("aria-label","Supprimer la prévision");ask.hidden=true;ask.append(yes,no);
 del.onclick=()=>{del.hidden=true;ask.hidden=false};no.onclick=()=>{ask.hidden=true;del.hidden=false};yes.onclick=()=>remove(p.id);li.append(del,ask)}
 return li}).filter(Boolean);
+if(!isG&&income>0){const goal=Math.round(income*PROF[prof].S/100),real=total(of("e"))-total(of("x")),li=el("li",""),info=el("div","");
+info.append(el("b","💰 Épargne (économie)"),el("br",""),el("small","Prévu : "+fmt(goal)+" · "+PROF[prof].S+" % du gain prévu (proposé)"),el("br",""),el("small","Réel : "+fmt(real)+" · "+pct(real,income)+" du gain prévu"));
+const track=el("div","","track"),bar=el("i","");bar.style.width=Math.min(100,goal?real/goal*100:0)+"%";bar.style.background="#2a78d6";track.append(bar);
+info.append(track,el("small",real>=goal?"Objectif d'épargne atteint ✓":"Il manque "+fmt(goal-real),real>=goal?"g":"b"));
+li.style.borderLeft="5px solid #2a78d6";li.style.paddingLeft="8px";li.append(info);rows.unshift(li)}
 $(box).replaceChildren(...(rows.length?rows:[el("small","Rien pour ce mois.")]));
 }}
 function pcats(){$("pcat").replaceChildren(...CATS[$("ptype").value==="pg"?"g":"d"].map(c=>new Option(c,c)))}
